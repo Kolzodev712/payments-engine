@@ -381,7 +381,16 @@ deposit,1,2,1.23000
 
     #[test]
     fn empty_reference_amount_is_ignored() {
-        let accounts = accounts_of(
+        let disputed = accounts_of(
+            "\
+type,client,tx,amount
+deposit,1,1,4.0
+dispute,1,1,
+",
+        );
+        assert_eq!(disputed[&1], (money("0"), money("4"), money("4"), false));
+
+        let resolved = accounts_of(
             "\
 type,client,tx,amount
 deposit,1,1,4.0
@@ -389,7 +398,7 @@ dispute,1,1,
 resolve,1,1,
 ",
         );
-        assert_eq!(accounts[&1], (money("4"), money("0"), money("4"), false));
+        assert_eq!(resolved[&1], (money("4"), money("0"), money("4"), false));
     }
 
     #[test]

@@ -622,19 +622,21 @@ mod tests {
 
         assert_eq!(withdraw(&mut engine, 6, 10, "1").unwrap(), Outcome::Ignored);
         assert_account(&engine, 6, "0", "0", false);
-        assert_eq!(
-            apply(&mut engine, 6, 99, Operation::Dispute).unwrap(),
-            Outcome::Ignored
-        );
-        assert_eq!(
-            apply(&mut engine, 6, 99, Operation::Resolve).unwrap(),
-            Outcome::Ignored
-        );
-        assert_eq!(
-            apply(&mut engine, 6, 99, Operation::Chargeback).unwrap(),
-            Outcome::Ignored
-        );
-        assert_account(&engine, 6, "0", "0", false);
+        assert!(!engine.deposits.contains_key(&10));
+
+        for (client, tx, operation) in [
+            (7, 11, Operation::Dispute),
+            (8, 12, Operation::Resolve),
+            (9, 13, Operation::Chargeback),
+        ] {
+            assert!(!engine.accounts.contains_key(&client));
+            assert_eq!(
+                apply(&mut engine, client, tx, operation).unwrap(),
+                Outcome::Ignored
+            );
+            assert_account(&engine, client, "0", "0", false);
+            assert!(!engine.deposits.contains_key(&tx));
+        }
         assert!(engine.deposits.is_empty());
     }
 

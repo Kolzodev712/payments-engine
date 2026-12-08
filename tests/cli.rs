@@ -168,6 +168,22 @@ deposit,1,2,1.23000
     let message = stderr(&output);
     assert!(message.contains("invalid amount"), "{message}");
     assert!(message.contains("1.23000"), "{message}");
+
+    let duplicate = TempCsv::write(
+        "\
+type,client,tx,amount
+deposit,1,1,5
+deposit,1,1,3
+",
+    );
+    let output = run(duplicate.path.as_os_str());
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let message = stderr(&output);
+    assert!(
+        message.contains("transaction 1: duplicate deposit id"),
+        "{message}"
+    );
 }
 
 #[cfg(unix)]
@@ -232,7 +248,8 @@ fn large_stream_balances_match_the_independent_total() {
     let rows = accounts(&output.stdout);
     assert_eq!(rows.len(), usize::from(CLIENTS));
     let expected = minor("3.75");
-    for (client, available, held, total, locked) in rows {
+    for (expected_client, (client, available, held, total, locked)) in (1..=CLIENTS).zip(rows) {
+        assert_eq!(client, expected_client);
         assert_eq!(available, expected, "client {client}");
         assert_eq!(held, 0);
         assert_eq!(total, expected);
