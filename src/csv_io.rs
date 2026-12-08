@@ -108,16 +108,18 @@ fn parse_consumed_amount(raw: &str) -> Result<Decimal, ()> {
     Ok(amount)
 }
 
-/// Plain decimal text with at most four digits after the point. No exponent and no rescaling.
+/// Plain decimal text with at most four digits after the point. A leading digit before
+/// the point is optional (`.5`). At least one digit is required. No exponent and no rescaling.
 fn is_plain_decimal(raw: &str) -> bool {
     let rest = raw.strip_prefix(['+', '-']).unwrap_or(raw);
     let Some((whole, fractional)) = rest.split_once('.') else {
         return !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit());
     };
-    !whole.is_empty()
-        && whole.bytes().all(|byte| byte.is_ascii_digit())
+    let has_digit = !whole.is_empty() || !fractional.is_empty();
+    whole.bytes().all(|byte| byte.is_ascii_digit())
         && fractional.len() <= 4
         && fractional.bytes().all(|byte| byte.is_ascii_digit())
+        && has_digit
 }
 
 fn exceeds_limit(amount: Decimal) -> bool {
@@ -251,6 +253,58 @@ chargeback,1,1
 ",
         );
         assert_eq!(locked[&1], (money("0"), money("0"), money("0"), true));
+    }
+
+    #[test]
+    fn leading_dot_amounts_parse_exactly() {
+        let accounts = accounts_of(
+            "\
+type,client,tx,amount
+deposit,1,1,0.5
+deposit,1,2,.5
+deposit,1,3,+.5
+deposit,1,4,.0001
+",
+        );
+        assert_eq!(accounts[&1].0, money("1.5001"));
+
+        let ignored = accounts_of(
+            "\
+type,client,tx,amount
+deposit,1,1,-.5
+",
+        );
+        assert_eq!(ignored[&1], (money("0"), money("0"), money("0"), false));
+
+        let disputed = accounts_of(
+            "\
+type,client,tx,amount
+deposit,1,1,1
+dispute,1,1,.
+",
+        );
+        assert_eq!(disputed[&1], (money("0"), money("1"), money("1"), false));
+
+        for csv_text in [
+            "type,client,tx,amount\ndeposit,1,1,.00001\n",
+            "type,client,tx,amount\ndeposit,1,1,1.23000\n",
+            "type,client,tx,amount\ndeposit,1,1,.\n",
+            "type,client,tx,amount\ndeposit,1,1,1e-4\n",
+        ] {
+            let mut output = Vec::new();
+            let error = process(csv_text.as_bytes(), &mut output).unwrap_err();
+            assert!(output.is_empty(), "{csv_text}");
+            assert!(
+                matches!(
+                    error,
+                    Error::Input(InputError {
+                        kind: InputKind::Amount { .. },
+                        ..
+                    })
+                ),
+                "{csv_text}: {error}"
+            );
+        }
     }
 
     #[test]

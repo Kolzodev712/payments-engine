@@ -1,11 +1,12 @@
 use std::fmt;
+use std::path::PathBuf;
 
 /// Failures that stop processing. Ignored partner transactions are not errors.
 #[derive(Debug)]
 pub(crate) enum Error {
     Usage(String),
     Open {
-        path: String,
+        path: PathBuf,
         source: std::io::Error,
     },
     Io(std::io::Error),
@@ -47,7 +48,7 @@ impl fmt::Display for Error {
         match self {
             Error::Usage(message) => formatter.write_str(message),
             Error::Open { path, source } => {
-                write!(formatter, "failed to open {path}: {source}")
+                write!(formatter, "failed to open {}: {source}", path.display())
             }
             Error::Io(source) => {
                 write!(formatter, "failed to read input or write output: {source}")

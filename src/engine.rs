@@ -520,13 +520,25 @@ mod tests {
     }
 
     #[test]
-    fn withdrawal_may_reuse_a_deposit_id() {
+    fn withdrawal_is_not_retained_and_the_deposit_stays_disputable() {
         let mut engine = Engine::new();
-        deposit(&mut engine, 1, 9, "10").unwrap();
-        assert_eq!(withdraw(&mut engine, 1, 9, "3").unwrap(), Outcome::Applied);
+        deposit(&mut engine, 1, 1, "10").unwrap();
+        assert_eq!(withdraw(&mut engine, 1, 2, "3").unwrap(), Outcome::Applied);
         assert_account(&engine, 1, "7", "0", false);
-        apply(&mut engine, 1, 9, Operation::Dispute).unwrap();
+        assert!(!engine.deposits.contains_key(&2));
+
+        assert_eq!(
+            apply(&mut engine, 1, 2, Operation::Dispute).unwrap(),
+            Outcome::Ignored
+        );
+        assert_account(&engine, 1, "7", "0", false);
+
+        assert_eq!(
+            apply(&mut engine, 1, 1, Operation::Dispute).unwrap(),
+            Outcome::Applied
+        );
         assert_account(&engine, 1, "-3", "10", false);
+        assert_eq!(engine.deposits[&1].state, DepositState::Disputed);
     }
 
     #[test]
