@@ -38,17 +38,9 @@ impl Drop for TempCsv {
     }
 }
 
-fn exe() -> PathBuf {
-    if let Ok(path) = std::env::var("CARGO_BIN_EXE_payments_engine") {
-        return PathBuf::from(path);
-    }
-    // This Cargo does not export CARGO_BIN_EXE_* into the test process.
-    // The compiled binary sits beside the deps directory that holds this test.
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    path.push("payments-engine");
-    path
+fn exe() -> &'static str {
+    // Cargo keeps the hyphen from the binary target name.
+    env!("CARGO_BIN_EXE_payments-engine")
 }
 
 fn run(path: &std::ffi::OsStr) -> Output {
