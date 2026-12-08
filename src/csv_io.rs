@@ -361,4 +361,89 @@ deposit,1,2,1.23000
         let output = run("type,client,tx,amount\n").unwrap();
         assert_eq!(output.trim_end(), "client,available,held,total,locked");
     }
+
+    #[test]
+    fn headers_are_matched_by_name_and_rows_stay_in_file_order() {
+        let accounts = accounts_of(
+            "\
+ amount , tx , client , type 
+ 1.50 , 40 , 3 , deposit 
+ 0.25 , 2 , 3 , withdrawal 
+ 1 , 7 , 4 , deposit 
+",
+        );
+        assert_eq!(
+            accounts[&3],
+            (money("1.25"), money("0"), money("1.25"), false)
+        );
+        assert_eq!(accounts[&4], (money("1"), money("0"), money("1"), false));
+    }
+
+    #[test]
+    fn empty_reference_amount_is_ignored() {
+        let accounts = accounts_of(
+            "\
+type,client,tx,amount
+deposit,1,1,4.0
+dispute,1,1,
+resolve,1,1,
+",
+        );
+        assert_eq!(accounts[&1], (money("4"), money("0"), money("4"), false));
+    }
+
+    #[test]
+    fn maximum_client_and_transaction_ids_are_accepted() {
+        let accounts = accounts_of(
+            "\
+type,client,tx,amount
+deposit,65535,4294967295,1.5
+",
+        );
+        assert_eq!(
+            accounts[&65535],
+            (money("1.5"), money("0"), money("1.5"), false)
+        );
+    }
+
+    #[test]
+    fn invalid_identifiers_and_over_limit_amounts_are_fatal() {
+        let over = engine::monetary_limit()
+            .checked_add(Decimal::ONE)
+            .unwrap()
+            .to_string();
+        let fatal = [
+            "type,client,tx,amount\ndeposit,abc,1,1.0\n",
+            "type,client,tx,amount\ndeposit,1,xyz,1.0\n",
+            "type,client,tx,amount\ndeposit,65536,1,1.0\n",
+            "type,client,tx,amount\ndeposit,1,4294967296,1.0\n",
+            "type,client,tx,amount\ndeposit,1,1,1.2.3\n",
+            "type,client,tx,amount\ndeposit,1\n",
+        ];
+        for csv_text in fatal {
+            let mut output = Vec::new();
+            assert!(
+                process(csv_text.as_bytes(), &mut output).is_err(),
+                "{csv_text}"
+            );
+            assert!(output.is_empty(), "{csv_text}");
+        }
+
+        let mut output = Vec::new();
+        let input = format!("type,client,tx,amount\ndeposit,1,1,5\ndeposit,1,2,{over}\n");
+        let error = process(input.as_bytes(), &mut output).unwrap_err();
+        assert!(output.is_empty());
+        assert!(matches!(
+            error,
+            Error::Input(InputError {
+                kind: InputKind::Amount { .. },
+                ..
+            })
+        ));
+
+        let limit = engine::monetary_limit().to_string();
+        let accounts = accounts_of(&format!("type,client,tx,amount\ndeposit,1,1,{limit}\n"));
+        assert_eq!(accounts[&1].0, engine::monetary_limit());
+        assert_eq!(accounts[&1].2, engine::monetary_limit());
+    }
 }
