@@ -6,7 +6,7 @@ A synchronous program reads one chronological CSV of transactions and writes the
 cargo run -- transactions.csv > accounts.csv
 ```
 
-The command takes exactly one input path. Standard output is reserved for the account CSV. Ignored business operations still finish successfully.
+The command takes exactly one input path. Standard output is reserved for the account CSV. Ignored business operations do not cause failure, but the process exits successfully only when no fatal error follows.
 
 ## Input and output
 
@@ -37,7 +37,7 @@ Financial rules stay in the engine. Parsing, files, and the account CSV stay out
 
 Amounts are `rust_decimal::Decimal`. Binary floating point cannot represent values such as 0.1 exactly. A custom fixed-point integer would need its own parser and formatter. `Decimal` represents every accepted amount, and every accepted sum, exactly.
 
-An account stores `available`, `held`, and `locked`. `total` is `available + held` at read time, so a second stored balance cannot drift away from those two fields.
+An account stores `available`, `held`, and `locked`. Deriving `total` as `available + held` removes a redundant third balance and the risk that it would disagree with the other two.
 
 Accounts and deposits live in standard `HashMap`s, keyed by client id and transaction id. Both maps are point lookups. Their iteration order is not part of the output contract.
 
@@ -47,7 +47,7 @@ The reader yields one record at a time. The program does not build a vector of t
 
 A committing operation calculates the candidate balances, checks amount, arithmetic, held funds, and magnitude, and only then writes the account and the deposit. A failed check writes neither. An eligible duplicate deposit id is rejected before either map changes.
 
-Transactions are an enum: `Deposit`, `Withdrawal`, `Dispute`, `Resolve`, or `Chargeback`. `apply` returns `Applied` or `Ignored`. `Ignored` is a successful business outcome, not an error. There is no per-reason ignore type.
+Transaction operations are the `Operation` enum: `Deposit`, `Withdrawal`, `Dispute`, `Resolve`, or `Chargeback`. A `Transaction` is the struct that carries a client id, a transaction id, and one operation. `apply` returns `Applied` or `Ignored`. `Ignored` is a successful business outcome, not an error. There is no per-reason ignore type.
 
 Direct dependencies:
 
@@ -67,13 +67,13 @@ After the lock, later operations for that client are ignored, including operatio
 
 A dispute, resolve, or chargeback must name a deposit that belongs to the same client. An unknown id, a withdrawal id, the wrong client, or the wrong deposit state is ignored.
 
-The input is expected to use unique transaction ids. An otherwise eligible deposit that reuses a retained deposit id is fatal and does not create or modify an account. Eligible means the amount text is valid, the amount is strictly positive, and the account is missing or unlocked. A deposit to a locked account, and a non-positive deposit, remain ordinary ignores when their text is valid. Withdrawal history is not retained, so repeated withdrawal ids are not detected.
+Original deposit and withdrawal transaction ids are globally unique. Dispute, resolve, and chargeback reuse those identifiers. An otherwise eligible deposit that reuses a retained deposit id is fatal and does not create or modify an account. Eligible means the amount text is valid, the amount is strictly positive, and the account is missing or unlocked. A deposit to a locked account, and a non-positive deposit, remain ordinary ignores when their text is valid. Withdrawal history is not retained, so repeated withdrawal ids are not detected.
 
 Consumed amounts use exact decimal text: an optional sign, digits, an optional point, and at most four digits after the point. At least one digit is required, so `.5` is accepted. There is no exponent and no rounding. `1.23000` is fatal. The absolute value of a consumed amount, and of available, held, and total, must be at most 10^24. That limit is a safety policy. It is below the largest value `Decimal` can represent.
 
 ## Errors
 
-An ignored deposit, withdrawal, dispute, resolve, or chargeback is ordinary business rejection. The process continues and exits 0.
+An ignored deposit, withdrawal, dispute, resolve, or chargeback is ordinary business rejection and does not itself fail the process. The process continues, and it exits 0 only when no fatal error follows.
 
 Invalid input and failed financial checks are fatal. Examples are a bad amount, an extra CSV field, an eligible duplicate deposit, arithmetic that does not fit, and a candidate balance past 10^24. The diagnostic goes to standard error and the exit status is non-zero. The account CSV is produced only after input processing completes. A failure while writing that CSV can occur after bytes have already reached standard output, so an output error does not imply an empty standard output stream.
 
